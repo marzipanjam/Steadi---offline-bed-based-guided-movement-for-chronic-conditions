@@ -1,0 +1,6 @@
+{
+  "name": "Steadi",
+  "description": "Offline bed-based yoga, pilates, and gentle pacing companion for chronic illness and pain with audio guidance, energy check-ins, and zero-guilt emergency stop logging.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,80 @@
+package com.example.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// Shared semantic alert/signal red reserved for Emergency Stop and active LED dots
+val SignalRed = Color(0xFFD71921)
+val SignalRedDark = Color(0xFFFF3B42)
+val SignalRedContainerLight = Color(0xFFFBE4E5)
+val SignalRedContainerDark = Color(0xFF3E1012)
+
+// 1. Nothing Monochrome (Light & Dark)
+val MonoLightBg = Color(0xFFF4F3EF)
+val MonoLightSurface = Color(0xFFFBFAF6)
+val MonoLightSurfaceVariant = Color(0xFFEAE8E1)
+val MonoLightInk = Color(0xFF111112)
+val MonoLightMuted = Color(0xFF5D5D60)
+val MonoLightBorder = Color(0xFFCFCBC2)
+
+val MonoDarkBg = Color(0xFF0B0B0C)
+val MonoDarkSurface = Color(0xFF141416)
+val MonoDarkSurfaceVariant = Color(0xFF1F1F23)
+val MonoDarkInk = Color(0xFFF4F3EF)
+val MonoDarkMuted = Color(0xFF9A9AA0)
+val MonoDarkBorder = Color(0xFF2D2D32)
+
+// 2. Retro Amber (Warm parchment / Deep espresso CRT)
+val AmberLightBg = Color(0xFFF6EFE2)
+val AmberLightSurface = Color(0xFFFDF8EE)
+val AmberLightSurfaceVariant = Color(0xFFEBE0CC)
+val AmberLightInk = Color(0xFF24190C)
+val AmberLightMuted = Color(0xFF6E573D)
+val AmberLightBorder = Color(0xFFD5C3A5)
+val AmberAccentLight = Color(0xFFB86311)
+
+val AmberDarkBg = Color(0xFF100C07)
+val AmberDarkSurface = Color(0xFF1A140D)
+val AmberDarkSurfaceVariant = Color(0xFF261D13)
+val AmberDarkInk = Color(0xFFF7E4C1)
+val AmberDarkMuted = Color(0xFFAD9470)
+val AmberDarkBorder = Color(0xFF3B2D1E)
+val AmberAccentDark = Color(0xFFF09A36)
+
+// 3. Phosphor Sage (Calm slate paper / Dark terminal charcoal)
+val SageLightBg = Color(0xFFEEF3EF)
+val SageLightSurface = Color(0xFFF7FAF7)
+val SageLightSurfaceVariant = Color(0xFFDFEAE2)
+val SageLightInk = Color(0xFF111E16)
+val SageLightMuted = Color(0xFF4D6556)
+val SageLightBorder = Color(0xFFC0D1C6)
+val SageAccentLight = Color(0xFF237A4B)
+
+val SageDarkBg = Color(0xFF090F0B)
+val SageDarkSurface = Color(0xFF121C16)
+val SageDarkSurfaceVariant = Color(0xFF1B2920)
+val SageDarkInk = Color(0xFFE0F2E5)
+val SageDarkMuted = Color(0xFF8AA895)
+val SageDarkBorder = Color(0xFF2A3E31)
+val SageAccentDark = Color(0xFF4CC381)
+
+// 4. Blueprint Blue (Drafting paper / Midnight blueprint board)
+val BlueprintLightBg = Color(0xFFEEF3FA)
+val BlueprintLightSurface = Color(0xFFF7FAFF)
+val BlueprintLightSurfaceVariant = Color(0xFFDFEAFA)
+val BlueprintLightInk = Color(0xFF0E2240)
+val BlueprintLightMuted = Color(0xFF4A6285)
+val BlueprintLightBorder = Color(0xFFB8CCE6)
+val BlueprintAccentLight = Color(0xFF1857B8)
+
+val BlueprintDarkBg = Color(0xFF07111F)
+val BlueprintDarkSurface = Color(0xFF0E1C30)
+val BlueprintDarkSurfaceVariant = Color(0xFF162944)
+val BlueprintDarkInk = Color(0xFFE4F0FF)
+val BlueprintDarkMuted = Color(0xFF86A6CC)
+val BlueprintDarkBorder = Color(0xFF253F63)
+val BlueprintAccentDark = Color(0xFF5DA9FF)
+
+// 2 AM Darkroom filter overlay tints
+val DarkroomTint = Color(0xFF240405)
+val DarkroomInk = Color(0xFFD95954)
+val DarkroomMuted = Color(0xFF8E3431)
