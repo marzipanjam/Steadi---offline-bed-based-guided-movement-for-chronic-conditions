@@ -6,25 +6,37 @@ set -euo pipefail
 # When present in assets/, Gradle skips downloading automatically.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+STATIC_DIR="$ROOT_DIR/app/src/main/assets"
+DEST_BASE="${PIPER_DEST_DIR:-$STATIC_DIR}"
 
 fetch_and_verify() {
   local rel_path="$1"
   local url="$2"
   local expected_sha="$3"
-  local dest="$ROOT_DIR/app/src/main/assets/$rel_path"
+  local static_file="$STATIC_DIR/$rel_path"
+  local dest="$DEST_BASE/$rel_path"
+
+  if [[ -f "$static_file" ]]; then
+    local static_sha
+    static_sha="$(sha256sum "$static_file" | awk '{print $1}')"
+    if [[ "$static_sha" == "$expected_sha" ]]; then
+      echo "OK (committed in assets): $rel_path"
+      return 0
+    fi
+  fi
 
   mkdir -p "$(dirname "$dest")"
   if [[ -f "$dest" ]]; then
     local existing_sha
     existing_sha="$(sha256sum "$dest" | awk '{print $1}')"
     if [[ "$existing_sha" == "$expected_sha" ]]; then
-      echo "OK (already present): $rel_path"
+      echo "OK (already cached): $rel_path"
       return 0
     fi
   fi
 
   echo "Downloading $rel_path..."
-  curl -fL "$url" -o "$dest.part"
+  curl -fL --retry 3 --retry-delay 2 --retry-all-errors --connect-timeout 30 "$url" -o "$dest.part"
   local actual_sha
   actual_sha="$(sha256sum "$dest.part" | awk '{print $1}')"
   if [[ "$actual_sha" != "$expected_sha" ]]; then

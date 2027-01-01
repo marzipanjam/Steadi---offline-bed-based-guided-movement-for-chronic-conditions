@@ -45,39 +45,64 @@ abstract class FetchPiperModelsTask : DefaultTask() {
       if (target.exists() && sha256Of(target) == expectedSha256) continue
       target.parentFile?.mkdirs()
       val tmp = File(target.parentFile, "${target.name}.part")
-      var currentUrl = url
-      var conn: HttpURLConnection
-      var redirects = 0
-      while (true) {
-        conn = URI.create(currentUrl).toURL().openConnection() as HttpURLConnection
-        conn.instanceFollowRedirects = false
-        conn.connectTimeout = 30_000
-        conn.readTimeout = 120_000
-        val code = conn.responseCode
-        if (code in 301..308 && redirects < 6) {
-          val loc = conn.getHeaderField("Location") ?: error("Redirect missing Location for $currentUrl")
-          conn.disconnect()
-          currentUrl = if (loc.startsWith("http")) loc else URI.create(currentUrl).resolve(loc).toString()
-          redirects++
-          continue
+      var lastError: Throwable? = null
+      var downloaded = false
+      for (attempt in 1..3) {
+        try {
+          if (tmp.exists()) tmp.delete()
+          var currentUrl = url
+          var conn: HttpURLConnection
+          var redirects = 0
+          while (true) {
+            conn = URI.create(currentUrl).toURL().openConnection() as HttpURLConnection
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("User-Agent", "Steadi-Android-Build/1.0")
+            conn.connectTimeout = 30_000
+            conn.readTimeout = 180_000
+            val code = conn.responseCode
+            if (code in 301..308 && redirects < 6) {
+              val loc = conn.getHeaderField("Location") ?: error("Redirect missing Location for $currentUrl")
+              conn.disconnect()
+              currentUrl = if (loc.startsWith("http")) loc else URI.create(currentUrl).resolve(loc).toString()
+              redirects++
+              continue
+            }
+            if (code !in 200..299) {
+              conn.disconnect()
+              error("Failed to download $url (HTTP $code)")
+            }
+            break
+          }
+          try {
+            conn.inputStream.use { input ->
+              tmp.outputStream().use { out -> input.copyTo(out) }
+            }
+          } finally {
+            conn.disconnect()
+          }
+          val actualSha256 = sha256Of(tmp)
+          if (actualSha256 != expectedSha256) {
+            tmp.delete()
+            error("SHA-256 mismatch for $relPath: expected $expectedSha256, got $actualSha256")
+          }
+          if (target.exists()) target.delete()
+          if (!tmp.renameTo(target)) {
+            tmp.copyTo(target, overwrite = true)
+            tmp.delete()
+          }
+          downloaded = true
+          break
+        } catch (err: Throwable) {
+          lastError = err
+          tmp.delete()
+          if (attempt < 3) {
+            Thread.sleep(attempt * 2_000L)
+          }
         }
-        if (code !in 200..299) {
-          conn.disconnect()
-          error("Failed to download $url (HTTP $code)")
-        }
-        break
       }
-      conn.inputStream.use { input ->
-        tmp.outputStream().use { out -> input.copyTo(out) }
+      if (!downloaded) {
+        error("Failed to fetch $relPath after 3 attempts: ${lastError?.message}")
       }
-      conn.disconnect()
-      val actualSha256 = sha256Of(tmp)
-      if (actualSha256 != expectedSha256) {
-        tmp.delete()
-        error("SHA-256 mismatch for $relPath: expected $expectedSha256, got $actualSha256")
-      }
-      if (target.exists()) target.delete()
-      tmp.renameTo(target)
     }
   }
 
