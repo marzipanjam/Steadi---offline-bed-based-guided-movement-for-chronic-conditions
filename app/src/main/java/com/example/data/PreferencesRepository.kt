@@ -38,16 +38,25 @@ data class SteadiPreferences(
     val defaultNeckSafe: Boolean = false,
     val defaultWristSafe: Boolean = false,
     val defaultNoTwist: Boolean = false,
+    val defaultMigraineSafe: Boolean = false,
+    val pinPtRoutinesOnHome: Boolean = false,
+    val autoApplyRecoveryStepBack: Boolean = true,
+    val somatrixAutoPrompt: Boolean = false,
+    val simulatedTierOverride: String? = null,
+    val storedLicenseKey: String = "",
+    val preferredLocaleTag: String = "en",
     val nudgeEnabled: Boolean = false,
     val nudgeHour: Int = 9,
-    val nudgeMinute: Int = 30
+    val nudgeMinute: Int = 30,
+    val movementPosture: MovementPosture = MovementPosture.BED_SUPINE
 ) {
     val defaultSafetyFilters: SafetyFilters
         get() = SafetyFilters(
             supineOnly = defaultSupineOnly,
             neckSafe = defaultNeckSafe,
             wristSafe = defaultWristSafe,
-            noTwist = defaultNoTwist
+            noTwist = defaultNoTwist,
+            migraineSafe = defaultMigraineSafe
         )
 }
 
@@ -73,9 +82,17 @@ class PreferencesRepository(private val context: Context) {
         val DEFAULT_NECK_SAFE = booleanPreferencesKey("default_neck_safe")
         val DEFAULT_WRIST_SAFE = booleanPreferencesKey("default_wrist_safe")
         val DEFAULT_NO_TWIST = booleanPreferencesKey("default_no_twist")
+        val DEFAULT_MIGRAINE_SAFE = booleanPreferencesKey("default_migraine_safe")
+        val PIN_PT_ROUTINES_HOME = booleanPreferencesKey("pin_pt_routines_home")
+        val AUTO_RECOVERY_STEP_BACK = booleanPreferencesKey("auto_recovery_step_back")
+        val SOMATRIX_AUTO_PROMPT = booleanPreferencesKey("somatrix_auto_prompt")
+        val SIMULATED_TIER_OVERRIDE = stringPreferencesKey("simulated_tier_override")
+        val STORED_LICENSE_KEY = stringPreferencesKey("stored_license_key")
+        val PREFERRED_LOCALE_TAG = stringPreferencesKey("preferred_locale_tag")
         val NUDGE_ENABLED = booleanPreferencesKey("nudge_enabled")
         val NUDGE_HOUR = intPreferencesKey("nudge_hour")
         val NUDGE_MINUTE = intPreferencesKey("nudge_minute")
+        val MOVEMENT_POSTURE = stringPreferencesKey("movement_posture")
     }
 
     val preferences: Flow<SteadiPreferences> = context.steadiDataStore.data.map { prefs ->
@@ -110,9 +127,17 @@ class PreferencesRepository(private val context: Context) {
             defaultNeckSafe = prefs[Keys.DEFAULT_NECK_SAFE] ?: false,
             defaultWristSafe = prefs[Keys.DEFAULT_WRIST_SAFE] ?: false,
             defaultNoTwist = prefs[Keys.DEFAULT_NO_TWIST] ?: false,
+            defaultMigraineSafe = prefs[Keys.DEFAULT_MIGRAINE_SAFE] ?: false,
+            pinPtRoutinesOnHome = prefs[Keys.PIN_PT_ROUTINES_HOME] ?: false,
+            autoApplyRecoveryStepBack = prefs[Keys.AUTO_RECOVERY_STEP_BACK] ?: true,
+            somatrixAutoPrompt = prefs[Keys.SOMATRIX_AUTO_PROMPT] ?: false,
+            simulatedTierOverride = prefs[Keys.SIMULATED_TIER_OVERRIDE]?.takeIf { it.isNotBlank() },
+            storedLicenseKey = prefs[Keys.STORED_LICENSE_KEY] ?: "",
+            preferredLocaleTag = prefs[Keys.PREFERRED_LOCALE_TAG]?.ifBlank { "en" } ?: "en",
             nudgeEnabled = prefs[Keys.NUDGE_ENABLED] ?: false,
             nudgeHour = prefs[Keys.NUDGE_HOUR] ?: 9,
-            nudgeMinute = prefs[Keys.NUDGE_MINUTE] ?: 30
+            nudgeMinute = prefs[Keys.NUDGE_MINUTE] ?: 30,
+            movementPosture = MovementPosture.fromId(prefs[Keys.MOVEMENT_POSTURE] ?: "") ?: MovementPosture.BED_SUPINE
         )
     }
 
@@ -174,12 +199,39 @@ class PreferencesRepository(private val context: Context) {
             it[Keys.DEFAULT_NECK_SAFE] = filters.neckSafe
             it[Keys.DEFAULT_WRIST_SAFE] = filters.wristSafe
             it[Keys.DEFAULT_NO_TWIST] = filters.noTwist
+            it[Keys.DEFAULT_MIGRAINE_SAFE] = filters.migraineSafe
         }
+
+    suspend fun setPinPtRoutinesOnHome(pinned: Boolean) =
+        context.steadiDataStore.edit { it[Keys.PIN_PT_ROUTINES_HOME] = pinned }
+
+    suspend fun setAutoApplyRecoveryStepBack(enabled: Boolean) =
+        context.steadiDataStore.edit { it[Keys.AUTO_RECOVERY_STEP_BACK] = enabled }
+
+    suspend fun setSomatrixAutoPrompt(enabled: Boolean) =
+        context.steadiDataStore.edit { it[Keys.SOMATRIX_AUTO_PROMPT] = enabled }
+
+    suspend fun setSimulatedTierOverride(tierName: String?) =
+        context.steadiDataStore.edit {
+            if (tierName.isNullOrBlank()) it.remove(Keys.SIMULATED_TIER_OVERRIDE)
+            else it[Keys.SIMULATED_TIER_OVERRIDE] = tierName
+        }
+
+    suspend fun setStoredLicenseKey(key: String) =
+        context.steadiDataStore.edit { it[Keys.STORED_LICENSE_KEY] = key.trim().uppercase() }
+
+    suspend fun setPreferredLocaleTag(localeTag: String) =
+        context.steadiDataStore.edit { it[Keys.PREFERRED_LOCALE_TAG] = localeTag.ifBlank { "en" } }
 
     suspend fun setNudgeSchedule(enabled: Boolean, hour: Int, minute: Int) =
         context.steadiDataStore.edit {
             it[Keys.NUDGE_ENABLED] = enabled
             it[Keys.NUDGE_HOUR] = hour.coerceIn(0, 23)
             it[Keys.NUDGE_MINUTE] = minute.coerceIn(0, 59)
+        }
+
+    suspend fun setMovementPosture(posture: MovementPosture) =
+        context.steadiDataStore.edit {
+            it[Keys.MOVEMENT_POSTURE] = posture.id
         }
 }

@@ -52,12 +52,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.example.BuildConfig
 import com.example.audio.PiperStatus
 import com.example.audio.PiperVoice
 import com.example.data.BodyZone
 import com.example.data.CustomTagEntity
 import com.example.data.NoiseMode
 import com.example.data.SafetyFilters
+import com.example.entitlement.SteadiCapability
+import com.example.entitlement.SteadiTier
 import com.example.ui.components.DotSectionHeader
 import com.example.ui.components.SteadiCard
 import com.example.ui.components.TurtleDotGlyph
@@ -89,6 +92,15 @@ fun SettingsScreen(
     onHideStairCounter: (Boolean) -> Unit,
     onToggleHiddenBodyZone: (BodyZone) -> Unit,
     onDefaultSafety: (SafetyFilters) -> Unit,
+    onPinPtRoutinesOnHome: (Boolean) -> Unit = {},
+    onAutoApplyRecoveryStepBack: (Boolean) -> Unit = {},
+    onSomatrixAutoPrompt: (Boolean) -> Unit = {},
+    onExportFullBackup: () -> Unit = {},
+    onRestoreFullBackupJson: (String) -> Unit = {},
+    onOpenImportSheet: () -> Unit = {},
+    onSendLatestToSomatrix: () -> Unit = {},
+    onApplyLicenseKey: (String) -> Unit = {},
+    onSetSimulatedTier: (String?) -> Unit = {},
     onNudgeChange: (Boolean, Int, Int) -> Unit,
     onAddCustomTag: (String) -> Unit,
     onAddCustomSport: (String) -> Unit,
@@ -100,6 +112,22 @@ fun SettingsScreen(
     val prefs = state.preferences
     var newTagText by remember { mutableStateOf("") }
     var newSportText by remember { mutableStateOf("") }
+    var licenseInput by remember(prefs.storedLicenseKey) { mutableStateOf(prefs.storedLicenseKey) }
+    var versionTapCount by remember { mutableStateOf(0) }
+    val showDevSimulator = BuildConfig.DEBUG || versionTapCount >= 5
+
+    val restoreBackupPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val json = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()
+            if (!json.isNullOrBlank()) {
+                onRestoreFullBackupJson(json)
+            }
+        }
+    }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -135,7 +163,7 @@ fun SettingsScreen(
                     Column {
                         Text("SETTINGS", style = MaterialTheme.typography.displaySmall)
                         Text(
-                            text = "Strictly offline · stored only on this device",
+                            text = "SteadiPace · Bed Movement · 100% offline",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -502,6 +530,12 @@ fun SettingsScreen(
                     ToggleRow("No twisting", f.noTwist, "def_twist") {
                         onDefaultSafety(f.copy(noTwist = it))
                     }
+                    ToggleRow("Migraine / Visual safe", f.migraineSafe, "def_migraine") {
+                        onDefaultSafety(f.copy(migraineSafe = it))
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ToggleRow("Pin PT routines on Today", prefs.pinPtRoutinesOnHome, "toggle_pin_pt_settings", onPinPtRoutinesOnHome)
+                    ToggleRow("Auto-apply 48h −20% recovery step-back", prefs.autoApplyRecoveryStepBack, "toggle_auto_recovery", onAutoApplyRecoveryStepBack)
                 }
             }
 
@@ -652,6 +686,90 @@ fun SettingsScreen(
                 }
             }
 
+            // ==================== PORTABILITY, BACKUPS & SOMATRIX BRIDGE ====================
+            item {
+                SteadiCard {
+                    DotSectionHeader(title = "Portability, Backups & Bridge", trailing = "ZERO CLOUD")
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Uncapped private local backups (steadipace_backup.json) and routine/QR imports remain free forever.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onExportFullBackup,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("export_full_backup_button"),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("BACKUP JSON", style = MaterialTheme.typography.labelSmall)
+                        }
+                        OutlinedButton(
+                            onClick = { restoreBackupPicker.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("restore_full_backup_button"),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("RESTORE", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onOpenImportSheet,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("settings_import_routine_button"),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("IMPORT ROUTINE / QR", style = MaterialTheme.typography.labelSmall)
+                        }
+                        OutlinedButton(
+                            onClick = onSendLatestToSomatrix,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("settings_send_somatrix_button"),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("SOMATRIX HANDOFF", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ToggleRow(
+                        label = "Auto-prompt (Your) Somatrix handoff after logs",
+                        checked = prefs.somatrixAutoPrompt,
+                        tag = "toggle_somatrix_auto_prompt",
+                        onToggle = onSomatrixAutoPrompt
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    DotSectionHeader(title = "Offline License Key (Optional)")
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = licenseInput,
+                            onValueChange = { licenseInput = it },
+                            label = { Text("STDP-... or ECOB-...") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("license_key_input")
+                        )
+                        OutlinedButton(
+                            onClick = { onApplyLicenseKey(licenseInput) },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("apply_license_key_button"),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("VERIFY", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Text(
+                        text = if (state.entitlement.enforcementEnabled) {
+                            "Active tier: ${state.entitlement.activeTier.label}"
+                        } else {
+                            "Sleeper mode: all features unlocked pre-launch (enforcement off)."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+            }
+
             // ==================== OPEN SOURCE & OFFLINE LICENSES ====================
             item {
                 SteadiCard {
@@ -659,12 +777,12 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "• App & eSpeak-NG phoneme data: GPL-3.0-or-later",
+                            text = "• SteadiPace & eSpeak-NG phoneme data: GPL-3.0-or-later",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "• Sherpa-ONNX, AndroidX, Compose, Room, DataStore, Moshi: Apache-2.0",
+                            text = "• Sherpa-ONNX, ZXing Core, AndroidX, Compose, Room, DataStore, Moshi: Apache-2.0",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -678,6 +796,91 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { versionTapCount += 1 }
+                            .testTag("version_badge"),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, ext.hairline)
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                            Text(
+                                text = "STEADIPACE v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${BuildConfig.APPLICATION_ID}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (showDevSimulator) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            border = BorderStroke(1.dp, ext.statusBreath.copy(alpha = 0.6f)),
+                            modifier = Modifier.fillMaxWidth().testTag("dev_tier_simulator_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                DotSectionHeader(
+                                    title = "Developer Tier Simulator",
+                                    trailing = if (state.entitlement.enforcementEnabled) "ENFORCED" else "SLEEPER",
+                                    dotColor = ext.statusBreath
+                                )
+                                Text(
+                                    text = "Simulates export ceilings (${state.entitlement.displayExportCeiling} moves/export) while confirming all 5 safety guards, import, backup & Piper TTS stay unlocked.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    SteadiTier.entries.forEach { tier ->
+                                        val selected = state.entitlement.activeTier == tier
+                                        Surface(
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { onSetSimulatedTier(tier.name) }
+                                                .testTag("sim_tier_${tier.name.lowercase()}"),
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else ext.hairline)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = "${tier.label.uppercase()} (${tier.priceHint} · ${tier.exportMoveCeiling})",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                val allSafetyFree = SteadiCapability.entries
+                                    .filter { it.alwaysFreeSafetyCore }
+                                    .all { state.entitlement.isUnlocked(it) }
+                                Text(
+                                    text = if (allSafetyFree) "✓ Safety invariant OK: all core/safety guards unlocked"
+                                    else "⚠ Safety invariant violation",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (allSafetyFree) ext.statusBreath else ext.emergencyRed
+                                )
+                            }
+                        }
                     }
                 }
             }

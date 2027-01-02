@@ -23,6 +23,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Steadi"
+rootProject.name = "SteadiPace"
 
 include(":app")

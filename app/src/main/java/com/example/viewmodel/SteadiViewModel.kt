@@ -12,6 +12,7 @@ import com.example.data.CustomTagEntity
 import com.example.data.Difficulty
 import com.example.data.ExerciseEntity
 import com.example.data.Modality
+import com.example.data.MovementPosture
 import com.example.data.NoiseMode
 import com.example.data.PreferencesRepository
 import com.example.data.PtVisitEntity
@@ -24,7 +25,22 @@ import com.example.data.SteadiPreferences
 import com.example.data.SteadiRepository
 import com.example.data.SteadiNudgeReceiver
 import com.example.data.WorkoutSessionEntity
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import com.example.data.ExportHelper
+import com.example.data.RoutineOrigin
 import com.example.data.ZoneSelectionState
+import com.example.entitlement.EntitlementSnapshot
+import com.example.entitlement.LicenseVerificationResult
+import com.example.entitlement.SteadiEntitlementRegistry
+import com.example.pacing.EnergyScalingEngine
+import com.example.pacing.RecoveryGuardEngine
+import com.example.pacing.RecoveryGuardState
+import com.example.portability.FullBackupBundle
+import com.example.portability.PortableRoutinePayload
+import com.example.portability.SomatrixBridgeEmitter
+import com.example.portability.SteadiPortabilityEngine
 import com.example.ui.theme.SteadiDarkMode
 import com.example.ui.theme.SteadiThemeFamily
 import kotlinx.coroutines.Job
@@ -75,7 +91,12 @@ data class WorkoutPlayerState(
     val eyesClosedMode: Boolean = false,
     val darkroomOverride: Boolean = false,
     val showBreathOverlay: Boolean = false,
-    val switchedSideForCurrent: Boolean = false
+    val switchedSideForCurrent: Boolean = false,
+    val prescriberHeader: String = "",
+    val flareGuidanceNote: String = "",
+    val recoveryStepBackApplied: Boolean = false,
+    val energyGearLabel: String = "",
+    val lastSavedSession: WorkoutSessionEntity? = null
 ) {
     val isActive: Boolean
         get() = phase != WorkoutPhase.IDLE
@@ -118,7 +139,8 @@ data class TodayCheckInState(
     val batteryLevel: Int = 3,
     val targetMinutes: Int = 5,
     val zoneStates: Map<BodyZone, ZoneSelectionState> = emptyMap(),
-    val safetyFilters: SafetyFilters = SafetyFilters()
+    val safetyFilters: SafetyFilters = SafetyFilters(),
+    val movementPosture: MovementPosture = MovementPosture.BED_SUPINE
 ) {
     val isGeneralStretch: Boolean
         get() = zoneStates.values.none { it == ZoneSelectionState.FOCUS }
@@ -147,8 +169,21 @@ data class SteadiUiState(
     val lastDeletedSession: WorkoutSessionEntity? = null,
     val isOutsideActivitySheetOpen: Boolean = false,
     val isPtVisitSheetOpen: Boolean = false,
-    val ptExercisePromptVisit: PtVisitEntity? = null
+    val ptExercisePromptVisit: PtVisitEntity? = null,
+    val entitlement: EntitlementSnapshot = SteadiEntitlementRegistry.resolve(""),
+    val recoveryGuard: RecoveryGuardState = RecoveryGuardState(),
+    val energyGearOverride: EnergyScalingEngine.EnergyGear? = null,
+    val qrExportState: QrExportState? = null,
+    val isImportSheetOpen: Boolean = false,
+    val importPreview: PortableRoutinePayload? = null
 ) {
+    val activeEnergyGear: EnergyScalingEngine.EnergyGear
+        get() = energyGearOverride ?: EnergyScalingEngine.EnergyGear.fromBattery(checkIn.batteryLevel)
+
+    val ptPinnedRoutines: List<RoutineEntity>
+        get() = if (!preferences.pinPtRoutinesOnHome) emptyList()
+        else routines.filter { it.originEnum == RoutineOrigin.PT_PRESCRIBED }
+
     val sportTags: List<CustomTagEntity>
         get() = tags.filter { it.category == "Sport" }
 
@@ -204,6 +239,10 @@ class SteadiViewModel(application: Application) : AndroidViewModel(application) 
     private val _outsideSheetOpen = MutableStateFlow(false)
     private val _ptVisitSheetOpen = MutableStateFlow(false)
     private val _ptExercisePromptVisit = MutableStateFlow<PtVisitEntity?>(null)
+    private val _energyGearOverride = MutableStateFlow<EnergyScalingEngine.EnergyGear?>(null)
+    private val _qrExportState = MutableStateFlow<QrExportState?>(null)
+    private val _isImportSheetOpen = MutableStateFlow(false)
+    private val _importPreview = MutableStateFlow<PortableRoutinePayload?>(null)
     private var lastDeletedSession: WorkoutSessionEntity? = null
 
     private var timerJob: Job? = null
@@ -227,7 +266,12 @@ class SteadiViewModel(application: Application) : AndroidViewModel(application) 
 
         if (!safetyDefaultsApplied) {
             safetyDefaultsApplied = true
-            _checkIn.update { it.copy(safetyFilters = prefs.defaultSafetyFilters) }
+            _checkIn.update {
+                it.copy(
+                    safetyFilters = prefs.defaultSafetyFilters,
+                    movementPosture = prefs.movementPosture
+                )
+            }
         }
 
         LocalBundle(exercises, routines, sessions, tags, prefs)
@@ -277,11 +321,33 @@ class SteadiViewModel(application: Application) : AndroidViewModel(application) 
         val snack: String?
     )
 
+    private val portabilitySlice = combine(
+        _energyGearOverride,
+        _qrExportState,
+        _isImportSheetOpen,
+        _importPreview
+    ) { gear, qr, importOpen, preview ->
+        PortabilitySlice(gear, qr, importOpen, preview)
+    }
+
+    private data class PortabilitySlice(
+        val energyGearOverride: EnergyScalingEngine.EnergyGear?,
+        val qrExportState: QrExportState?,
+        val isImportSheetOpen: Boolean,
+        val importPreview: PortableRoutinePayload?
+    )
+
     val uiState: StateFlow<SteadiUiState> = combine(
         localData,
         uiSlice,
-        modalSlice
-    ) { local, ui, modal ->
+        modalSlice,
+        portabilitySlice
+    ) { local, ui, modal, port ->
+        val entitlement = SteadiEntitlementRegistry.resolve(
+            storedLicenseKey = local.prefs.storedLicenseKey,
+            simulatedTierName = local.prefs.simulatedTierOverride
+        )
+        val recoveryGuard = RecoveryGuardEngine.evaluate(local.sessions)
         SteadiUiState(
             isSeeded = ui.seeded,
             activeTab = ui.tab,
@@ -298,7 +364,13 @@ class SteadiViewModel(application: Application) : AndroidViewModel(application) 
             lastDeletedSession = lastDeletedSession,
             isOutsideActivitySheetOpen = modal.outsideOpen,
             isPtVisitSheetOpen = modal.ptOpen,
-            ptExercisePromptVisit = modal.ptPrompt
+            ptExercisePromptVisit = modal.ptPrompt,
+            entitlement = entitlement,
+            recoveryGuard = recoveryGuard,
+            energyGearOverride = port.energyGearOverride,
+            qrExportState = port.qrExportState,
+            isImportSheetOpen = port.isImportSheetOpen,
+            importPreview = port.importPreview
         )
     }.stateIn(
         scope = viewModelScope,
@@ -358,6 +430,14 @@ class SteadiViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleSafetyFilter(update: (SafetyFilters) -> SafetyFilters) {
         haptics.softDotTick()
         _checkIn.update { it.copy(safetyFilters = update(it.safetyFilters)) }
+    }
+
+    fun selectMovementPosture(posture: MovementPosture) {
+        haptics.softDotTick()
+        _checkIn.update { it.copy(movementPosture = posture) }
+        viewModelScope.launch {
+            prefsRepo.setMovementPosture(posture)
+        }
     }
 
     fun logRestDay(note: String = "") {
@@ -499,7 +579,8 @@ class SteadiViewModel(application: Application) : AndroidViewModel(application) 
             batteryLevel = state.checkIn.batteryLevel,
             zoneStates = state.checkIn.zoneStates,
             safetyFilters = state.checkIn.safetyFilters,
-            targetMinutes = state.checkIn.targetMinutes
+            targetMinutes = state.checkIn.targetMinutes,
+            movementPosture = state.checkIn.movementPosture
         )
         launchRoutine(routine)
     }
@@ -513,8 +594,27 @@ class SteadiViewModel(application: Application) : AndroidViewModel(application) 
     fun launchRoutine(routine: RoutineEntity) {
         val state = uiState.value
         val exMap = state.exercises.associateBy { it.id }
+        val gear = state.activeEnergyGear
+        val applyRecovery = state.recoveryGuard.isActive && state.preferences.autoApplyRecoveryStepBack
+        val recoveryMult = if (applyRecovery) RecoveryGuardEngine.STEP_BACK_MULTIPLIER else 1.0f
+
         val activeSteps = routine.decodeSteps().mapNotNull { step ->
-            exMap[step.exerciseId]?.let { ActiveStep(it, step.durationSec) }
+            exMap[step.exerciseId]?.let { ex ->
+                if (routine.isMicroReset) {
+                    ActiveStep(ex, step.durationSec)
+                } else {
+                    val scaled = EnergyScalingEngine.scaleStep(
+                        exercise = ex,
+                        baseDurationSec = step.durationSec,
+                        gear = gear,
+                        recoveryMultiplier = recoveryMult
+                    )
+                    ActiveStep(
+                        exercise = if (scaled.usedMicroSwap) ex.copy(title = "${scaled.displayTitle} (micro)") else ex,
+                        totalSeconds = scaled.durationSec
+                    )
+                }
+            }
         }
         if (activeSteps.isEmpty()) {
             _snackbar.value = "This routine has no exercises yet."
@@ -540,7 +640,11 @@ class SteadiViewModel(application: Application) : AndroidViewModel(application) 
             phase = WorkoutPhase.RUNNING,
             currentCaption = "${first.exercise.prepCue} ${first.exercise.coachingCue}",
             eyesClosedMode = state.preferences.eyesClosedAutoDim,
-            darkroomOverride = state.preferences.darkroomRedFilter
+            darkroomOverride = state.preferences.darkroomRedFilter,
+            prescriberHeader = routine.prescriberHeader,
+            flareGuidanceNote = routine.flareGuidanceNote,
+            recoveryStepBackApplied = applyRecovery && !routine.isMicroReset,
+            energyGearLabel = if (routine.isMicroReset) "60s Reset" else gear.label
         )
 
         audioEngine.updateNoiseBed(
@@ -550,7 +654,7 @@ class SteadiViewModel(application: Application) : AndroidViewModel(application) 
         )
         audioEngine.playStartChime()
         haptics.phaseShiftTick()
-        audioEngine.speak("Starting ${first.exercise.title}. ${first.exercise.prepCue}")
+        audioEngine.speak(audioEngine.startCue(first.exercise))
         startTimerLoop()
     }
 
@@ -876,6 +980,7 @@ class SteadiViewModel(application: Application) : AndroidViewModel(application) 
         propTip: String,
         flareMod: String,
         narrationCue: String,
+        isMigraineSafe: Boolean = true,
         sourcePtVisitId: Long? = null
     ) {
         viewModelScope.launch {
@@ -901,7 +1006,8 @@ class SteadiViewModel(application: Application) : AndroidViewModel(application) 
                     breathCue = "Keep your breath soft and steady.",
                     midCue = "Notice any tension and soften your jaw.",
                     exitCue = "Slowly ease out and pause for a breath.",
-                    isUserCreated = true
+                    isUserCreated = true,
+                    isMigraineSafe = isMigraineSafe
                 )
             )
             if (sourcePtVisitId != null) {
@@ -1046,6 +1152,289 @@ class SteadiViewModel(application: Application) : AndroidViewModel(application) 
     }
     fun setDefaultSafety(filters: SafetyFilters) = viewModelScope.launch { prefsRepo.setDefaultSafety(filters) }
 
+    fun setPinPtRoutinesOnHome(pinned: Boolean) = viewModelScope.launch {
+        prefsRepo.setPinPtRoutinesOnHome(pinned)
+        _snackbar.value = if (pinned) "PT routines pinned to Today." else "PT pinning turned off."
+    }
+
+    fun setAutoApplyRecoveryStepBack(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.setAutoApplyRecoveryStepBack(enabled)
+    }
+
+    fun setSomatrixAutoPrompt(enabled: Boolean) = viewModelScope.launch {
+        prefsRepo.setSomatrixAutoPrompt(enabled)
+    }
+
+    fun setEnergyGearOverride(gear: EnergyScalingEngine.EnergyGear?) {
+        haptics.softDotTick()
+        _energyGearOverride.value = gear
+    }
+
+    fun setSimulatedTierOverride(tierName: String?) = viewModelScope.launch {
+        prefsRepo.setSimulatedTierOverride(tierName)
+        _snackbar.value = if (tierName.isNullOrBlank()) {
+            "Developer simulator reset."
+        } else {
+            "Simulating tier: $tierName"
+        }
+    }
+
+    fun applyLicenseKey(rawKey: String) = viewModelScope.launch {
+        val cleaned = rawKey.trim().uppercase()
+        if (cleaned.isBlank()) {
+            prefsRepo.setStoredLicenseKey("")
+            _snackbar.value = "License key cleared."
+            return@launch
+        }
+        when (val result = SteadiEntitlementRegistry.verifyLicenseKey(cleaned)) {
+            is LicenseVerificationResult.Valid -> {
+                prefsRepo.setStoredLicenseKey(cleaned)
+                _snackbar.value = "Verified ${result.tier.label} key (${result.prefix})."
+            }
+            is LicenseVerificationResult.Invalid -> {
+                prefsRepo.setStoredLicenseKey(cleaned)
+                _snackbar.value = result.reason
+            }
+        }
+    }
+
+    // ==================== PORTABILITY, QR, DEEP LINKS & SOMATRIX BRIDGE ====================
+
+    fun handleIncomingDeepLink(uri: Uri?) {
+        if (uri == null || uri.scheme != "steadipace") return
+        when (uri.host) {
+            "launch" -> {
+                val parsed = SomatrixBridgeEmitter.parseLaunchUri(uri) ?: return
+                parsed.energyLevel?.let { lvl -> _checkIn.update { it.copy(batteryLevel = lvl) } }
+                parsed.safetyFilters?.let { sf -> _checkIn.update { it.copy(safetyFilters = sf) } }
+                _activeTab.value = MainTab.TODAY
+                _snackbar.value = "Filtered safely from (Your) Somatrix link."
+            }
+            "import" -> {
+                val decoded = SteadiPortabilityEngine.decodeFromDeepLinkOrJson(uri.toString())
+                if (decoded != null) {
+                    _importPreview.value = decoded
+                    _isImportSheetOpen.value = true
+                } else {
+                    _snackbar.value = "Could not decode routine link."
+                }
+            }
+        }
+    }
+
+    fun openRoutineQrExport(routine: RoutineEntity) {
+        val state = uiState.value
+        val payload = SteadiPortabilityEngine.exportRoutineToPayload(
+            routine = routine,
+            exercises = state.exercises,
+            localeTag = state.preferences.preferredLocaleTag
+        )
+        val deepLink = SteadiPortabilityEngine.encodeDeepLink(payload)
+        val qrBitmap = SteadiPortabilityEngine.generateQrBitmap(deepLink, 512)
+        _qrExportState.value = QrExportState(
+            routine = routine,
+            payload = payload,
+            deepLink = deepLink,
+            qrBitmap = qrBitmap
+        )
+    }
+
+    fun closeRoutineQrExport() {
+        _qrExportState.value = null
+    }
+
+    fun shareRoutineJsonFile(context: Context, payload: PortableRoutinePayload) {
+        val safeName = payload.title.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "routine" }
+        val json = SteadiPortabilityEngine.encodeRoutineJson(payload)
+        runCatching {
+            ExportHelper.writeAndShare(
+                context = context,
+                fileName = "$safeName.steadipace.json",
+                mimeType = "application/json",
+                content = json,
+                chooserTitle = "Share .steadipace.json Routine"
+            )
+        }.onFailure {
+            _snackbar.value = "Could not open share sheet."
+        }
+    }
+
+    fun openImportSheet() {
+        _importPreview.value = null
+        _isImportSheetOpen.value = true
+    }
+
+    fun closeImportSheet() {
+        _importPreview.value = null
+        _isImportSheetOpen.value = false
+    }
+
+    fun clearImportPreview() {
+        _importPreview.value = null
+    }
+
+    fun decodeImportRaw(raw: String) {
+        val payload = SteadiPortabilityEngine.decodeFromDeepLinkOrJson(raw)
+        if (payload != null) {
+            _importPreview.value = payload
+        } else {
+            _snackbar.value = "Unrecognized .steadipace.json or link format."
+        }
+    }
+
+    fun decodeImportQrImage(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            val text = SteadiPortabilityEngine.decodeQrFromUri(context, uri)
+            if (text.isNullOrBlank()) {
+                _snackbar.value = "No QR code found in selected image."
+            } else {
+                decodeImportRaw(text)
+            }
+        }
+    }
+
+    fun confirmImportRoutine(payload: PortableRoutinePayload) {
+        viewModelScope.launch {
+            val existingByImport = repository.findRoutineByImportId(payload.id)
+            if (existingByImport != null) {
+                _importPreview.value = null
+                _isImportSheetOpen.value = false
+                _snackbar.value = "\"${existingByImport.name}\" is already imported."
+                return@launch
+            }
+            val steps = mutableListOf<RoutineStep>()
+            for (m in payload.moves) {
+                val existingEx = repository.findExerciseByTitle(m.title)
+                val exId = if (existingEx != null) {
+                    existingEx.id
+                } else {
+                    repository.saveExercise(
+                        ExerciseEntity(
+                            title = m.title,
+                            modality = m.modality,
+                            difficulty = m.difficulty,
+                            minEnergy = m.minEnergy,
+                            targetZonesCsv = m.targetZonesCsv,
+                            avoidIfZonesCsv = "",
+                            isSupineOnly = m.isSupineOnly,
+                            isNeckSafe = m.isNeckSafe,
+                            isWristSafe = m.isWristSafe,
+                            isNoTwist = m.isNoTwist,
+                            isBilateral = m.isBilateral,
+                            defaultSeconds = m.durationSec,
+                            propTip = m.propTip,
+                            flareMod = m.flareMod,
+                            prepCue = "Settle comfortably in bed for ${m.title}.",
+                            coachingCue = m.coachingCue,
+                            breathCue = "Keep your breath soft and steady.",
+                            midCue = "Soften your jaw and shoulders.",
+                            exitCue = "Slowly ease out and pause for a breath.",
+                            isUserCreated = true,
+                            isMigraineSafe = m.isMigraineSafe,
+                            energy1SwapTitle = m.energy1SwapTitle,
+                            energy1DurationSec = m.energy1DurationSec,
+                            energy3DurationSec = m.energy3DurationSec,
+                            energy5DurationSec = m.energy5DurationSec,
+                            inhaleCue = m.inhaleCue,
+                            holdCue = m.holdCue,
+                            exhaleCue = m.exhaleCue
+                        )
+                    )
+                }
+                steps.add(RoutineStep(exId, m.durationSec))
+            }
+            repository.saveRoutine(
+                RoutineEntity(
+                    name = payload.title,
+                    description = payload.description.ifBlank { "Imported (${payload.origin.label})" },
+                    targetEnergy = payload.targetEnergy,
+                    stepsEncoded = RoutineEntity.encodeSteps(steps),
+                    propSummary = payload.moves.map { it.propTip }.distinct().take(2).joinToString(" · ")
+                        .ifBlank { "Optional pillow support" },
+                    isCurated = false,
+                    originSource = payload.origin.name,
+                    prescriberHeader = payload.prescriberHeader,
+                    prescriberFooter = payload.prescriberFooter,
+                    flareGuidanceNote = payload.flareGuidanceNote,
+                    externalImportId = payload.id
+                )
+            )
+            _importPreview.value = null
+            _isImportSheetOpen.value = false
+            _snackbar.value = "Imported \"${payload.title}\" into Library."
+        }
+    }
+
+    fun exportFullBackup(context: Context) {
+        viewModelScope.launch {
+            val bundle = FullBackupBundle(
+                exercises = repository.getAllExercisesOnce(),
+                routines = repository.getAllRoutinesOnce(),
+                sessions = repository.getAllSessionsOnce(),
+                tags = repository.getAllTagsOnce(),
+                ptVisits = repository.getAllPtVisitsOnce()
+            )
+            val json = SteadiPortabilityEngine.encodeFullBackup(bundle)
+            runCatching {
+                ExportHelper.writeAndShare(
+                    context = context,
+                    fileName = "steadipace_backup.json",
+                    mimeType = "application/json",
+                    content = json,
+                    chooserTitle = "Save Private SteadiPace Backup"
+                )
+            }.onFailure {
+                _snackbar.value = "Could not open share sheet for backup."
+            }
+        }
+    }
+
+    fun restoreFullBackupJson(rawJson: String) {
+        viewModelScope.launch {
+            val bundle = SteadiPortabilityEngine.decodeFullBackup(rawJson)
+            if (bundle == null) {
+                _snackbar.value = "Invalid steadipace_backup.json file."
+                return@launch
+            }
+            bundle.tags.forEach { t ->
+                if (t.label.isNotBlank()) repository.insertTagIgnore(t)
+            }
+            val existingExTitles = repository.getAllExercisesOnce().map { it.title.lowercase() }.toMutableSet()
+            bundle.exercises.forEach { ex ->
+                if (existingExTitles.add(ex.title.lowercase())) {
+                    repository.saveExercise(ex.copy(id = 0))
+                }
+            }
+            val existingRoutines = repository.getAllRoutinesOnce().map { it.name.lowercase() }.toMutableSet()
+            bundle.routines.forEach { r ->
+                if (existingRoutines.add(r.name.lowercase())) {
+                    repository.saveRoutine(r.copy(id = 0))
+                }
+            }
+            val existingUuids = repository.getAllSessionsOnce().map { it.sessionUuid }.toMutableSet()
+            bundle.sessions.forEach { s ->
+                if (s.sessionUuid.isBlank() || existingUuids.add(s.sessionUuid)) {
+                    repository.saveSession(s.copy(id = 0))
+                }
+            }
+            _snackbar.value = "Restored backup safely (deduplicated)."
+        }
+    }
+
+    fun emitSomatrixSnapshot(context: Context, session: WorkoutSessionEntity) {
+        val ok = SomatrixBridgeEmitter.emitSession(context, session)
+        if (!ok) _snackbar.value = "Could not hand off to (Your) Somatrix."
+    }
+
+    fun emitLatestSessionToSomatrix(context: Context) {
+        val latest = uiState.value.sessions.firstOrNull()
+        if (latest == null) {
+            _snackbar.value = "Log a session first to hand off to (Your) Somatrix."
+            return
+        }
+        emitSomatrixSnapshot(context, latest)
+    }
+
     fun setNudgeSchedule(enabled: Boolean, hour: Int, minute: Int) = viewModelScope.launch {
         prefsRepo.setNudgeSchedule(enabled, hour, minute)
         val ctx = getApplication<Application>()
@@ -1063,3 +1452,10 @@ class SteadiViewModel(application: Application) : AndroidViewModel(application) 
         super.onCleared()
     }
 }
+
+data class QrExportState(
+    val routine: RoutineEntity,
+    val payload: PortableRoutinePayload,
+    val deepLink: String,
+    val qrBitmap: Bitmap?
+)

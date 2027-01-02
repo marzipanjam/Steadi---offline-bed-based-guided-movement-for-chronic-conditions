@@ -1,6 +1,6 @@
 {
-  "name": "Steadi",
-  "description": "Offline bed-based yoga, pilates, and gentle pacing companion for chronic illness and pain with audio guidance, energy check-ins, and zero-guilt emergency stop logging.",
+  "name": "SteadiPace",
+  "description": "Offline bed-based yoga, pilates, and gentle pacing companion (SteadiPace · Bed Movement) for chronic illness and pain with neural audio guidance, 3-gear energy scaling, migraine/visual guard, portability, and zero-guilt recovery pacing.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -1,6 +1,6 @@
-# Steadi — Open Source & Asset Licenses
+# SteadiPace — Open Source & Asset Licenses
 
-Steadi is strictly offline with zero Google Services, Firebase, analytics, or advertising SDKs.
+SteadiPace is strictly offline with zero Google Services, Firebase, analytics, or advertising SDKs.
 
 ## Application Source Code
 - **Recommended repository license:** **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)**
@@ -15,6 +15,7 @@ Steadi is strictly offline with zero Google Services, Firebase, analytics, or ad
 | **Alba (Medium)** — `en_GB-alba-medium.onnx` | **CC BY 4.0** | Yes (attribution) | Yes | University of Edinburgh DataShare: https://datashare.ed.ac.uk/handle/10283/3270 |
 | **Eoin (Medium)** — `en_GB-vctk-medium.onnx` (speaker `p245`, `sid = 97`) | **CC BY 4.0** | Yes (attribution) | Yes | University of Edinburgh CSTR VCTK 0.92: https://datashare.ed.ac.uk/handle/10283/3443 |
 | Bundled Fonts (`Inter`, `Space Grotesk`, `Space Mono`, `DotGothic16`) | **SIL OFL 1.1** | Yes | Yes | Google Fonts / SIL Open Font License |
+| `com.google.zxing:core:3.5.3` | **Apache-2.0** | Yes | Yes | https://github.com/zxing/zxing |
 | AndroidX, Jetpack Compose, Room, DataStore, Kotlin Coroutines, Moshi | **Apache-2.0** | Yes | Yes | Android Open Source Project / Square / JetBrains |
 
 ## Piper Voice Model Checksums (SHA-256)

@@ -73,14 +73,62 @@ enum class BreathCadence(
     EASY_3_3("easy_3_3", "3-3 Easy", 3, 0, 3, 0, "Low-effort cadence when air feels short.")
 }
 
+enum class RoutineOrigin(val label: String) {
+    LOCAL("Local"),
+    PT_PRESCRIBED("PT Prescribed"),
+    COMMUNITY_SHARED("Shared")
+}
+
+enum class MovementPosture(
+    val id: String,
+    val label: String,
+    val shortLabel: String,
+    val promptAnswer: String,
+    val description: String
+) {
+    BED_SUPINE(
+        id = "bed_supine",
+        label = "Bed / Supine Only",
+        shortLabel = "BED",
+        promptAnswer = "Staying in bed",
+        description = "Zero transfers or orthostatic strain · Stay horizontal"
+    ),
+    WHEELCHAIR(
+        id = "wheelchair",
+        label = "Wheelchair Safe",
+        shortLabel = "WHEELCHAIR",
+        promptAnswer = "Wheelchair seated",
+        description = "Seated with back & arm support · Zero lower-body load"
+    ),
+    CHAIR_SEATED(
+        id = "chair_seated",
+        label = "Chair Seated",
+        shortLabel = "CHAIR",
+        promptAnswer = "Chair seated",
+        description = "Upright chair or armchair · Stable seated mobility"
+    ),
+    FLOOR_MAT(
+        id = "floor_mat",
+        label = "Floor Mat Accessible",
+        shortLabel = "FLOOR MAT",
+        promptAnswer = "Can reach floor & rise",
+        description = "Able to reach the floor and rise safely · Mat unlocked"
+    );
+
+    companion object {
+        fun fromId(id: String): MovementPosture? = entries.firstOrNull { it.id == id }
+    }
+}
+
 data class SafetyFilters(
     val supineOnly: Boolean = false,
     val neckSafe: Boolean = false,
     val wristSafe: Boolean = false,
-    val noTwist: Boolean = false
+    val noTwist: Boolean = false,
+    val migraineSafe: Boolean = false
 ) {
     val activeCount: Int
-        get() = listOf(supineOnly, neckSafe, wristSafe, noTwist).count { it }
+        get() = listOf(supineOnly, neckSafe, wristSafe, noTwist, migraineSafe).count { it }
 }
 
 data class RoutineStep(
@@ -110,7 +158,16 @@ data class ExerciseEntity(
     val breathCue: String,
     val midCue: String,
     val exitCue: String,
-    val isUserCreated: Boolean = false
+    val isUserCreated: Boolean = false,
+    val isMigraineSafe: Boolean = true,
+    val energy1SwapTitle: String = "",
+    val energy1DurationSec: Int = 0,
+    val energy3DurationSec: Int = 0,
+    val energy5DurationSec: Int = 0,
+    val inhaleCue: String = "",
+    val holdCue: String = "",
+    val exhaleCue: String = "",
+    val posturesCsv: String = "bed_supine"
 ) {
     val modalityEnum: Modality
         get() = Modality.entries.firstOrNull { it.name == modality } ?: Modality.STRETCH
@@ -124,11 +181,25 @@ data class ExerciseEntity(
     val avoidIfZones: List<BodyZone>
         get() = avoidIfZonesCsv.split(",").mapNotNull { BodyZone.fromId(it.trim()) }
 
+    val supportedPostures: Set<MovementPosture>
+        get() {
+            val parsed = posturesCsv.split(",").mapNotNull { MovementPosture.fromId(it.trim()) }.toSet()
+            if (parsed.isNotEmpty()) return parsed
+            return if (isSupineOnly) {
+                setOf(MovementPosture.BED_SUPINE)
+            } else {
+                setOf(MovementPosture.BED_SUPINE, MovementPosture.CHAIR_SEATED, MovementPosture.FLOOR_MAT)
+            }
+        }
+
+    fun supportsPosture(posture: MovementPosture): Boolean = posture in supportedPostures
+
     fun matchesSafety(filters: SafetyFilters): Boolean {
         if (filters.supineOnly && !isSupineOnly) return false
         if (filters.neckSafe && !isNeckSafe) return false
         if (filters.wristSafe && !isWristSafe) return false
         if (filters.noTwist && !isNoTwist) return false
+        if (filters.migraineSafe && !isMigraineSafe) return false
         return true
     }
 }
@@ -143,8 +214,16 @@ data class RoutineEntity(
     val propSummary: String,
     val isCurated: Boolean = false,
     val isFavorite: Boolean = false,
-    val isMicroReset: Boolean = false
+    val isMicroReset: Boolean = false,
+    val originSource: String = RoutineOrigin.LOCAL.name,
+    val prescriberHeader: String = "",
+    val prescriberFooter: String = "",
+    val flareGuidanceNote: String = "",
+    val externalImportId: String = ""
 ) {
+    val originEnum: RoutineOrigin
+        get() = RoutineOrigin.entries.firstOrNull { it.name == originSource } ?: RoutineOrigin.LOCAL
+
     fun decodeSteps(): List<RoutineStep> {
         if (stepsEncoded.isBlank()) return emptyList()
         return stepsEncoded.split("|").mapNotNull { token ->
@@ -185,7 +264,8 @@ data class WorkoutSessionEntity(
     val stairFlights: Int? = null,
     val tagsCsv: String = "",
     val note: String = "",
-    val isFavorite: Boolean = false
+    val isFavorite: Boolean = false,
+    val sessionUuid: String = java.util.UUID.randomUUID().toString()
 ) {
     val statusEnum: SessionStatus
         get() = SessionStatus.entries.firstOrNull { it.name == status } ?: SessionStatus.COMPLETED

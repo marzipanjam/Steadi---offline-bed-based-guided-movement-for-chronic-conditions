@@ -33,8 +33,10 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
@@ -65,6 +67,7 @@ import com.example.data.Difficulty
 import com.example.data.ExerciseEntity
 import com.example.data.Modality
 import com.example.data.RoutineEntity
+import com.example.data.RoutineOrigin
 import com.example.data.RoutineStep
 import com.example.data.SafetyFilters
 import com.example.ui.components.DotSectionHeader
@@ -83,6 +86,8 @@ fun LibraryScreen(
     onPreviewNarration: (String) -> Unit,
     onToggleRoutineFavorite: (RoutineEntity) -> Unit,
     onPinRoutine: (RoutineEntity) -> Unit,
+    onShareRoutineQr: (RoutineEntity) -> Unit = {},
+    onOpenImportSheet: () -> Unit = {},
     onDeleteRoutine: (RoutineEntity) -> Unit,
     onDeleteExercise: (ExerciseEntity) -> Unit,
     onSavePtExercise: (
@@ -96,6 +101,7 @@ fun LibraryScreen(
         isWristSafe: Boolean,
         isNoTwist: Boolean,
         isBilateral: Boolean,
+        isMigraineSafe: Boolean,
         defaultSeconds: Int,
         propTip: String,
         flareMod: String,
@@ -151,33 +157,49 @@ fun LibraryScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Surface(
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                if (showRoutinesTab) showBuilderDialog = true else showPtDialog = true
-                            }
-                            .testTag("library_add_button"),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primary
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onOpenImportSheet,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .testTag("library_import_button")
                         ) {
                             Icon(
-                                Icons.Rounded.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onPrimary
+                                Icons.Rounded.FileUpload,
+                                contentDescription = "Import routine JSON or QR",
+                                tint = MaterialTheme.colorScheme.onSurface
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (showRoutinesTab) "ROUTINE" else "PT MOVE",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    if (showRoutinesTab) showBuilderDialog = true else showPtDialog = true
+                                }
+                                .testTag("library_add_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primary
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onPrimary
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (showRoutinesTab) "ROUTINE" else "PT MOVE",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
                         }
                     }
                 }
@@ -224,10 +246,22 @@ fun LibraryScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
+                                val postureTag = when {
+                                    routine.name.contains("Wheelchair", ignoreCase = true) -> "WHEELCHAIR"
+                                    routine.name.contains("Seated", ignoreCase = true) || routine.name.contains("Chair", ignoreCase = true) -> "CHAIR"
+                                    routine.name.contains("Floor", ignoreCase = true) -> "FLOOR MAT"
+                                    else -> "BED"
+                                }
                                 Text(
-                                    text = "BATT ${routine.targetEnergy}/5 · ${formatTimeSec(routine.totalSeconds)} · ${routine.decodeSteps().size} STEPS",
+                                    text = buildString {
+                                        append("BATT ${routine.targetEnergy}/5 · $postureTag · ${formatTimeSec(routine.totalSeconds)} · ${routine.decodeSteps().size} STEPS")
+                                        if (routine.originEnum != RoutineOrigin.LOCAL) {
+                                            append(" · ${routine.originEnum.label.uppercase()}")
+                                        }
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (routine.originEnum == RoutineOrigin.PT_PRESCRIBED) ext.statusBreath
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
@@ -260,6 +294,22 @@ fun LibraryScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (routine.prescriberHeader.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "PRESCRIBER · ${routine.prescriberHeader}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.statusBreath
+                            )
+                        }
+                        if (routine.flareGuidanceNote.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "FLARE NOTE · ${routine.flareGuidanceNote}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ext.emergencyRed
+                            )
+                        }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "PROPS · ${routine.propSummary}",
@@ -283,6 +333,12 @@ fun LibraryScreen(
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("START", style = MaterialTheme.typography.labelLarge)
+                            }
+                            IconButton(
+                                onClick = { onShareRoutineQr(routine) },
+                                modifier = Modifier.testTag("share_routine_qr_${routine.id}")
+                            ) {
+                                Icon(Icons.Rounded.QrCode2, contentDescription = "Share or export QR for ${routine.name}")
                             }
                             if (!routine.isCurated) {
                                 IconButton(
@@ -348,6 +404,9 @@ fun LibraryScreen(
                         }
                         MiniSafetyChip("No Twist", safetyFilters.noTwist) {
                             safetyFilters = safetyFilters.copy(noTwist = !safetyFilters.noTwist)
+                        }
+                        MiniSafetyChip("Migraine Safe", safetyFilters.migraineSafe) {
+                            safetyFilters = safetyFilters.copy(migraineSafe = !safetyFilters.migraineSafe)
                         }
                     }
                 }
@@ -463,8 +522,8 @@ fun LibraryScreen(
 
     if (showPtDialog) {
         PtExerciseCreatorSheet(
-            onSave = { title, mod, diff, minE, zones, sup, neck, wrist, noTw, bi, sec, prop, flare, cue ->
-                onSavePtExercise(title, mod, diff, minE, zones, sup, neck, wrist, noTw, bi, sec, prop, flare, cue)
+            onSave = { title, mod, diff, minE, zones, sup, neck, wrist, noTw, bi, mig, sec, prop, flare, cue ->
+                onSavePtExercise(title, mod, diff, minE, zones, sup, neck, wrist, noTw, bi, mig, sec, prop, flare, cue)
                 showPtDialog = false
             },
             onDismiss = { showPtDialog = false }
@@ -534,7 +593,7 @@ fun PtExerciseCreatorSheet(
     sourceVisitLabel: String? = null,
     onSave: (
         String, Modality, Difficulty, Int, List<BodyZone>,
-        Boolean, Boolean, Boolean, Boolean, Boolean,
+        Boolean, Boolean, Boolean, Boolean, Boolean, Boolean,
         Int, String, String, String
     ) -> Unit,
     onDismiss: () -> Unit
@@ -550,6 +609,7 @@ fun PtExerciseCreatorSheet(
     var wristSafe by remember { mutableStateOf(true) }
     var noTwist by remember { mutableStateOf(true) }
     var bilateral by remember { mutableStateOf(false) }
+    var migraineSafe by remember { mutableStateOf(true) }
     var propTip by remember { mutableStateOf("") }
     var flareMod by remember { mutableStateOf("") }
     var narrationCue by remember { mutableStateOf("") }
@@ -626,7 +686,11 @@ fun PtExerciseCreatorSheet(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = bilateral, onCheckedChange = { bilateral = it })
-                Text("Bilateral (auto L/R cue)")
+                Text("Bilateral (L/R cue)")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = migraineSafe, onCheckedChange = { migraineSafe = it })
+                Text("Migraine / Visual safe (no inversion)")
             }
 
             OutlinedTextField(
@@ -656,7 +720,7 @@ fun PtExerciseCreatorSheet(
                     if (title.isNotBlank()) {
                         onSave(
                             title, modality, difficulty, minEnergy,
-                            selectedZones.toList(), supine, neckSafe, wristSafe, noTwist, bilateral,
+                            selectedZones.toList(), supine, neckSafe, wristSafe, noTwist, bilateral, migraineSafe,
                             defaultSec, propTip, flareMod, narrationCue
                         )
                     }

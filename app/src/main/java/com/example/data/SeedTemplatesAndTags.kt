@@ -145,6 +145,62 @@ object SeedTemplatesAndTags {
                 ),
                 propSummary = "Low/no head pillow for bridge",
                 isCurated = true
+            ),
+            RoutineEntity(
+                name = "Wheelchair Circulation & Vagal Tone",
+                description = "Seated down-regulation, scapular decompression, and calf circulation for wheelchair users.",
+                targetEnergy = 1,
+                stepsEncoded = encode(
+                    "Wheelchair Diaphragmatic Breath" to 60,
+                    "Wheelchair Scapula Glides" to 50,
+                    "Wheelchair Ankle Pumps & Toe Flexes" to 45,
+                    "Seated Forearm Nerve Glides" to 50,
+                    "Wheelchair Torso Pendulum Sways" to 60
+                ),
+                propSummary = "Wheelchair with armrests · wheel locks engaged",
+                isCurated = true
+            ),
+            RoutineEntity(
+                name = "Seated Spinal Ease & Decompress",
+                description = "Gentle chair-seated mobility, chest opening, and hip crease release without floor descent.",
+                targetEnergy = 2,
+                stepsEncoded = encode(
+                    "Chair Seated Torso Spirals" to 50,
+                    "Chair Seated Cat-Cow" to 60,
+                    "Chair Seated Eagle Arm Hug" to 60,
+                    "Chair Seated Psoas Softener" to 50,
+                    "Belly Hand Breathing" to 60
+                ),
+                propSummary = "Firm sturdy chair with backrest",
+                isCurated = true
+            ),
+            RoutineEntity(
+                name = "Seated Joint-Safe Core Stability",
+                description = "PT-guided deep core bracing and isometric quadriceps activation in an upright chair.",
+                targetEnergy = 3,
+                stepsEncoded = encode(
+                    "Wheelchair Isometric Core Bracing" to 45,
+                    "Chair Supported Hamstring Reach" to 50,
+                    "Seated Single Leg Extension Hover" to 45,
+                    "Chair Seated Cat-Cow" to 60,
+                    "4-6 Extended Exhale" to 60
+                ),
+                propSummary = "Firm chair with arm or back support",
+                isCurated = true
+            ),
+            RoutineEntity(
+                name = "Floor Mat Restorative Unwind",
+                description = "Deep somatic release, supported child's pose, and 90-90 leg elevation on carpet or mat.",
+                targetEnergy = 2,
+                stepsEncoded = encode(
+                    "Floor Supported Child's Pose" to 75,
+                    "Prone Sphinx Chest Open" to 60,
+                    "Floor Side-Lying Book Openings" to 60,
+                    "Quadruped Cat-Cow Wave" to 60,
+                    "Floor Supine 90-90 Rest" to 90
+                ),
+                propSummary = "Yoga mat or soft carpet · bolster or 2 pillows",
+                isCurated = true
             )
         )
     }

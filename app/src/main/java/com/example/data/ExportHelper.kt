@@ -19,12 +19,14 @@ object ExportHelper {
         ptVisits: List<PtVisitEntity> = emptyList()
     ) {
         val root = JSONObject().apply {
-            put("app", "Steadi")
+            put("app", "SteadiPace")
+            put("schema", "steadipace.history.v1")
             put("exportedAt", isoFormat.format(Date()))
             put("totalEntries", sessions.size)
             val arr = JSONArray()
             sessions.forEach { s ->
                 arr.put(JSONObject().apply {
+                    put("sessionUuid", s.sessionUuid)
                     put("date", isoFormat.format(Date(s.timestampMs)))
                     put("routine", s.routineName)
                     put("status", s.statusEnum.label)
@@ -61,10 +63,10 @@ object ExportHelper {
         }
         writeAndShare(
             context = context,
-            fileName = "steadi_history_export.json",
+            fileName = "steadipace_history_export.json",
             mimeType = "application/json",
             content = root.toString(2),
-            chooserTitle = "Export Steadi JSON Summary"
+            chooserTitle = "Export SteadiPace JSON Summary"
         )
     }
 
@@ -95,14 +97,14 @@ object ExportHelper {
         }
         writeAndShare(
             context = context,
-            fileName = "steadi_history_export.csv",
+            fileName = "steadipace_history_export.csv",
             mimeType = "text/csv",
             content = sb.toString(),
-            chooserTitle = "Export Steadi CSV Summary"
+            chooserTitle = "Export SteadiPace CSV Summary"
         )
     }
 
-    private fun writeAndShare(
+    fun writeAndShare(
         context: Context,
         fileName: String,
         mimeType: String,
@@ -121,7 +123,7 @@ object ExportHelper {
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "Steadi Movement & Symptom Summary")
+            putExtra(Intent.EXTRA_SUBJECT, "SteadiPace Movement & Symptom Summary")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(

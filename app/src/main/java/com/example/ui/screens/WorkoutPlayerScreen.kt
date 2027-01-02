@@ -72,6 +72,8 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.audio.PiperStatus
 import com.example.data.CustomTagEntity
+import com.example.data.SessionStatus
+import com.example.data.WorkoutSessionEntity
 import com.example.ui.components.DotSectionHeader
 import com.example.ui.components.ExercisePoseDotCard
 import com.example.ui.components.RetroBatteryMeter
@@ -107,6 +109,7 @@ fun WorkoutPlayerScreen(
     onEmergencyStop: () -> Unit,
     onSubmitEmergencyStop: (List<String>, Int?, String) -> Unit,
     onSubmitComplete: (Int?, Boolean, String) -> Unit,
+    onSendToSomatrix: (WorkoutSessionEntity) -> Unit = {},
     onDiscard: () -> Unit
 ) {
     BackHandler {
@@ -146,6 +149,7 @@ fun WorkoutPlayerScreen(
                     player = player,
                     availableTags = availableTags,
                     onSave = onSubmitEmergencyStop,
+                    onSendToSomatrix = onSendToSomatrix,
                     onSkip = onDiscard
                 )
             }
@@ -153,6 +157,7 @@ fun WorkoutPlayerScreen(
                 CompletionSummaryView(
                     player = player,
                     onSave = onSubmitComplete,
+                    onSendToSomatrix = onSendToSomatrix,
                     onClose = onDiscard
                 )
             }
@@ -178,9 +183,14 @@ fun WorkoutPlayerScreen(
                                 maxLines = 1
                             )
                             Text(
-                                text = if (player.phase == WorkoutPhase.PAUSED) "PAUSED" else "ACTIVE · OFFLINE GUIDANCE",
+                                text = buildString {
+                                    append(if (player.phase == WorkoutPhase.PAUSED) "PAUSED" else "ACTIVE")
+                                    if (player.energyGearLabel.isNotBlank()) append(" · ${player.energyGearLabel.uppercase()}")
+                                    if (player.recoveryStepBackApplied) append(" · −20% RECOVERY")
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = mutedColor
+                                color = mutedColor,
+                                maxLines = 1
                             )
                         }
                         Row {
@@ -502,6 +512,15 @@ fun WorkoutPlayerScreen(
                                     }
                                 }
 
+                                if (player.flareGuidanceNote.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = "PT FLARE NOTE · ${player.flareGuidanceNote}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.emergencyRed,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
                                     text = "PROP · ${step.exercise.propTip}",
@@ -593,6 +612,7 @@ private fun EmergencyStopLogView(
     player: WorkoutPlayerState,
     availableTags: List<CustomTagEntity>,
     onSave: (List<String>, Int?, String) -> Unit,
+    onSendToSomatrix: (WorkoutSessionEntity) -> Unit,
     onSkip: () -> Unit
 ) {
     val ext = LocalSteadiColors.current
@@ -745,6 +765,31 @@ private fun EmergencyStopLogView(
         ) {
             Text("SAVE STOP LOG & REST", style = MaterialTheme.typography.labelLarge)
         }
+
+        OutlinedButton(
+            onClick = {
+                val draft = WorkoutSessionEntity(
+                    timestampMs = System.currentTimeMillis(),
+                    routineName = player.routineName,
+                    routineId = player.routineId,
+                    status = SessionStatus.EMERGENCY_STOPPED.name,
+                    batteryBefore = player.batteryBefore,
+                    batteryAfter = batteryAfter,
+                    durationSec = player.totalElapsedSec,
+                    stoppedExerciseTitle = player.currentStep?.exercise?.title,
+                    tagsCsv = selectedTags.joinToString(","),
+                    note = note.trim()
+                )
+                onSendToSomatrix(draft)
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("stop_send_somatrix_button"),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text("SEND TO (YOUR) SOMATRIX", style = MaterialTheme.typography.labelMedium)
+        }
     }
 }
 
@@ -752,6 +797,7 @@ private fun EmergencyStopLogView(
 private fun CompletionSummaryView(
     player: WorkoutPlayerState,
     onSave: (Int?, Boolean, String) -> Unit,
+    onSendToSomatrix: (WorkoutSessionEntity) -> Unit,
     onClose: () -> Unit
 ) {
     val ext = LocalSteadiColors.current
@@ -848,6 +894,30 @@ private fun CompletionSummaryView(
             shape = RoundedCornerShape(14.dp)
         ) {
             Text("SAVE TO HISTORY", style = MaterialTheme.typography.labelLarge)
+        }
+
+        OutlinedButton(
+            onClick = {
+                val draft = WorkoutSessionEntity(
+                    timestampMs = System.currentTimeMillis(),
+                    routineName = player.routineName,
+                    routineId = player.routineId,
+                    status = if (player.isMicroReset) SessionStatus.MICRO_RESET.name else SessionStatus.COMPLETED.name,
+                    batteryBefore = player.batteryBefore,
+                    batteryAfter = batteryAfter,
+                    durationSec = player.totalElapsedSec.coerceAtLeast(player.totalRoutineSeconds),
+                    note = note.trim(),
+                    isFavorite = isFavorite
+                )
+                onSendToSomatrix(draft)
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("complete_send_somatrix_button"),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text("SEND TO (YOUR) SOMATRIX", style = MaterialTheme.typography.labelMedium)
         }
 
         OutlinedButton(

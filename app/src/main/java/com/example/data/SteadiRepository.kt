@@ -81,6 +81,15 @@ class SteadiRepository(
     suspend fun incrementPtVisitExercises(visitId: Long) = db.ptVisitDao().incrementExercisesAdded(visitId)
 
     suspend fun getAllSessionsOnce(): List<WorkoutSessionEntity> = db.sessionDao().getAllOnce()
+    suspend fun getAllExercisesOnce(): List<ExerciseEntity> = db.exerciseDao().getAllOnce()
+    suspend fun getAllRoutinesOnce(): List<RoutineEntity> = db.routineDao().getAllOnce()
+    suspend fun getAllTagsOnce(): List<CustomTagEntity> = db.tagDao().getAllOnce()
+    suspend fun getAllPtVisitsOnce(): List<PtVisitEntity> = db.ptVisitDao().getAllOnce()
+    suspend fun findRoutineByImportId(importId: String): RoutineEntity? =
+        db.routineDao().findByExternalImportId(importId)
+    suspend fun findExerciseByTitle(title: String): ExerciseEntity? =
+        db.exerciseDao().findByTitle(title)
+    suspend fun insertTagIgnore(tag: CustomTagEntity) = db.tagDao().insert(tag)
 
     /**
      * Generates a safe, energy-calibrated bed routine honoring:
@@ -90,12 +99,22 @@ class SteadiRepository(
      * - E1 clinical safety filters
      * - Requested duration budget
      */
+    /**
+     * Generates a safe, energy-calibrated routine honoring:
+     * - Movement posture (Bed, Wheelchair, Chair Seated, Floor Mat)
+     * - 5-point battery energy cap
+     * - Focused zones (or General Stretch)
+     * - Avoided flare zones
+     * - Clinical safety filters
+     * - Requested duration budget
+     */
     fun generateTailoredRoutine(
         allExercises: List<ExerciseEntity>,
         batteryLevel: Int,
         zoneStates: Map<BodyZone, ZoneSelectionState>,
         safetyFilters: SafetyFilters,
-        targetMinutes: Int
+        targetMinutes: Int,
+        movementPosture: MovementPosture = MovementPosture.BED_SUPINE
     ): Pair<RoutineEntity, List<ExerciseEntity>> {
         val focusZones = zoneStates.filterValues { it == ZoneSelectionState.FOCUS }.keys
             .filter { it != BodyZone.GENERAL }
@@ -106,15 +125,19 @@ class SteadiRepository(
 
         val targetSeconds = targetMinutes.coerceIn(1, 25) * 60
 
-        // Step 1: Hard filter by safety toggles and avoid zones
+        // Step 1: Hard filter by posture capability, safety toggles and avoid zones
         var pool = allExercises.filter { ex ->
-            ex.matchesSafety(safetyFilters) &&
+            ex.supportsPosture(movementPosture) &&
+                ex.matchesSafety(safetyFilters) &&
                 ex.avoidIfZones.none { it in avoidZones }
         }
 
-        // If user filters are super strict, fall back gracefully to safety-only
+        // If user filters are super strict, fall back gracefully to posture + safety-only
         if (pool.size < 2) {
-            pool = allExercises.filter { it.matchesSafety(safetyFilters) }
+            pool = allExercises.filter { it.supportsPosture(movementPosture) && it.matchesSafety(safetyFilters) }
+        }
+        if (pool.size < 2) {
+            pool = allExercises.filter { it.supportsPosture(movementPosture) }
         }
         if (pool.isEmpty()) {
             pool = allExercises.filter { it.minEnergy == 1 }
@@ -189,7 +212,9 @@ class SteadiRepository(
                 "Wall-Free Legs Up Pillow",
                 "Sigh of Relief Breathing",
                 "4-6 Extended Exhale",
-                "Belly Hand Breathing"
+                "Belly Hand Breathing",
+                "Floor Supine 90-90 Rest",
+                "Wheelchair Diaphragmatic Breath"
             )
             // Reserve one gentlest restorative move as the calm cooldown at the end
             val sortedAscending = picked.sortedWith(effortlessComparator)
@@ -224,20 +249,34 @@ class SteadiRepository(
             .distinct()
             .take(2)
             .joinToString(" · ")
-            .ifBlank { "No props needed · pillow optional" }
+            .ifBlank {
+                when (movementPosture) {
+                    MovementPosture.BED_SUPINE -> "Soft pillow optional · stay in bed"
+                    MovementPosture.WHEELCHAIR -> "Wheelchair with armrests · wheel locks engaged"
+                    MovementPosture.CHAIR_SEATED -> "Firm sturdy chair with back support"
+                    MovementPosture.FLOOR_MAT -> "Yoga mat or soft carpet · bolster/pillows"
+                }
+            }
+
+        val postureLabel = when (movementPosture) {
+            MovementPosture.BED_SUPINE -> "Bed"
+            MovementPosture.WHEELCHAIR -> "Wheelchair"
+            MovementPosture.CHAIR_SEATED -> "Seated"
+            MovementPosture.FLOOR_MAT -> "Floor Mat"
+        }
 
         val title = when {
-            focusZones.isEmpty() && batteryLevel <= 2 -> "Gentle Battery-$batteryLevel Reset"
-            focusZones.isEmpty() -> "Daily Bed Stretch ($targetMinutes min)"
-            focusZones.size == 1 -> "${focusZones.first().label} Ease"
-            else -> "Custom Focused Flow ($targetMinutes min)"
+            focusZones.isEmpty() && batteryLevel <= 2 -> "Gentle $postureLabel Reset ($targetMinutes min)"
+            focusZones.isEmpty() -> "$postureLabel Routine ($targetMinutes min)"
+            focusZones.size == 1 -> "${focusZones.first().label} $postureLabel Ease"
+            else -> "$postureLabel Focused Flow ($targetMinutes min)"
         }
 
         val routine = RoutineEntity(
             id = 0L,
             name = title,
             description = buildString {
-                append("Filtered & graduated for energy $batteryLevel/5")
+                append("$postureLabel · Energy $batteryLevel/5")
                 if (safetyFilters.activeCount > 0) append(" · safety filtered")
                 if (avoidZones.isNotEmpty()) append(" · avoiding ${avoidZones.joinToString { it.shortLabel }}")
             },

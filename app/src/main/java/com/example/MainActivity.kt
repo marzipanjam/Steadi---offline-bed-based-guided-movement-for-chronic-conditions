@@ -1,11 +1,13 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -56,6 +58,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.BreathingPacerSheet
 import com.example.ui.components.LogOutsideActivitySheet
 import com.example.ui.components.PtVisitSheet
+import com.example.ui.components.QrRoutineExportSheet
+import com.example.ui.components.RoutineImportSheet
 import com.example.ui.components.TurtleDotGlyph
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.LibraryScreen
@@ -74,6 +78,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        viewModel.handleIncomingDeepLink(intent?.data)
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -87,6 +92,12 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        viewModel.handleIncomingDeepLink(intent.data)
     }
 }
 
@@ -110,6 +121,7 @@ private fun SteadiAppRoot(
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val ext = LocalSteadiColors.current
+    val context = LocalContext.current
     val piperStatus by viewModel.audioEngine.piperStatus.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.snackbarMessage) {
@@ -148,6 +160,7 @@ private fun SteadiAppRoot(
             onEmergencyStop = viewModel::triggerEmergencyStop,
             onSubmitEmergencyStop = viewModel::submitEmergencyStopLog,
             onSubmitComplete = viewModel::submitCompletedSession,
+            onSendToSomatrix = { session -> viewModel.emitSomatrixSnapshot(context, session) },
             onDiscard = viewModel::dismissPlayerWithoutSaving
         )
         return
@@ -256,8 +269,11 @@ private fun SteadiAppRoot(
                             state = state,
                             onSelectBattery = viewModel::setBatteryLevel,
                             onSelectDuration = viewModel::setTargetMinutes,
+                            onSelectEnergyGear = viewModel::setEnergyGearOverride,
+                            onSelectMovementPosture = viewModel::selectMovementPosture,
                             onCycleZone = viewModel::cycleZoneState,
                             onToggleSafety = viewModel::toggleSafetyFilter,
+                            onTogglePinPt = viewModel::setPinPtRoutinesOnHome,
                             onStartGenerated = viewModel::startGeneratedRoutine,
                             onStartMicroReset = viewModel::startMicroReset,
                             onLaunchRoutine = viewModel::launchRoutine,
@@ -273,10 +289,15 @@ private fun SteadiAppRoot(
                             onPreviewNarration = { text -> viewModel.audioEngine.speak(text) },
                             onToggleRoutineFavorite = viewModel::toggleRoutineFavorite,
                             onPinRoutine = viewModel::pinBedsideRoutine,
+                            onShareRoutineQr = viewModel::openRoutineQrExport,
+                            onOpenImportSheet = viewModel::openImportSheet,
                             onDeleteRoutine = viewModel::deleteRoutine,
                             onDeleteExercise = viewModel::deleteExercise,
-                            onSavePtExercise = { title, mod, diff, minE, zones, sup, neck, wrist, noTw, bi, sec, prop, flare, cue ->
-                                viewModel.savePtExercise(title, mod, diff, minE, zones, sup, neck, wrist, noTw, bi, sec, prop, flare, cue)
+                            onSavePtExercise = { title, mod, diff, minE, zones, sup, neck, wrist, noTw, bi, mig, sec, prop, flare, cue ->
+                                viewModel.savePtExercise(
+                                    title, mod, diff, minE, zones, sup, neck, wrist, noTw, bi, sec, prop, flare, cue,
+                                    isMigraineSafe = mig
+                                )
                             },
                             onSaveCustomRoutine = viewModel::saveCustomRoutine,
                             contentPadding = innerPadding
@@ -313,6 +334,15 @@ private fun SteadiAppRoot(
                             onHideStairCounter = viewModel::setHideStairCounter,
                             onToggleHiddenBodyZone = viewModel::toggleHiddenBodyZone,
                             onDefaultSafety = viewModel::setDefaultSafety,
+                            onPinPtRoutinesOnHome = viewModel::setPinPtRoutinesOnHome,
+                            onAutoApplyRecoveryStepBack = viewModel::setAutoApplyRecoveryStepBack,
+                            onSomatrixAutoPrompt = viewModel::setSomatrixAutoPrompt,
+                            onExportFullBackup = { viewModel.exportFullBackup(context) },
+                            onRestoreFullBackupJson = viewModel::restoreFullBackupJson,
+                            onOpenImportSheet = viewModel::openImportSheet,
+                            onSendLatestToSomatrix = { viewModel.emitLatestSessionToSomatrix(context) },
+                            onApplyLicenseKey = viewModel::applyLicenseKey,
+                            onSetSimulatedTier = viewModel::setSimulatedTierOverride,
                             onNudgeChange = viewModel::setNudgeSchedule,
                             onAddCustomTag = viewModel::addCustomTag,
                             onAddCustomSport = viewModel::addCustomSport,
@@ -358,13 +388,38 @@ private fun SteadiAppRoot(
             PtExerciseCreatorSheet(
                 preselectedZones = visit.workedOnZones,
                 sourceVisitLabel = visit.workedOnSummary.ifBlank { visit.providerName.ifBlank { "PT Session" } },
-                onSave = { title, mod, diff, minE, zones, sup, neck, wrist, noTw, bi, sec, prop, flare, cue ->
+                onSave = { title, mod, diff, minE, zones, sup, neck, wrist, noTw, bi, mig, sec, prop, flare, cue ->
                     viewModel.savePtExercise(
                         title, mod, diff, minE, zones, sup, neck, wrist, noTw, bi, sec, prop, flare, cue,
+                        isMigraineSafe = mig,
                         sourcePtVisitId = visit.id
                     )
                 },
                 onDismiss = viewModel::closePtExercisePrompt
+            )
+        }
+
+        state.qrExportState?.let { qr ->
+            QrRoutineExportSheet(
+                routine = qr.routine,
+                qrBitmap = qr.qrBitmap,
+                deepLink = qr.deepLink,
+                moveCount = qr.payload.moves.size,
+                entitlement = state.entitlement,
+                onShareJsonFile = { viewModel.shareRoutineJsonFile(context, qr.payload) },
+                onCopyMessage = viewModel::showMessage,
+                onDismiss = viewModel::closeRoutineQrExport
+            )
+        }
+
+        if (state.isImportSheetOpen) {
+            RoutineImportSheet(
+                preview = state.importPreview,
+                onDecodeRaw = viewModel::decodeImportRaw,
+                onDecodeQrUri = { uri -> viewModel.decodeImportQrImage(context, uri) },
+                onConfirmImport = viewModel::confirmImportRoutine,
+                onClearPreview = viewModel::clearImportPreview,
+                onDismiss = viewModel::closeImportSheet
             )
         }
     }

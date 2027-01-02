@@ -1,5 +1,6 @@
 <resources>
-    <string name="app_name">Steadi</string>
+    <string name="app_name">SteadiPace</string>
+    <string name="brand_full_title">SteadiPace · Bed Movement</string>
     <string name="nav_today">Today</string>
     <string name="nav_library">Library</string>
     <string name="nav_history">History</string>
@@ -15,8 +16,13 @@
     <string name="empty_history_cd">Minimalist dot-glyph turtle resting beside a quiet horizon line</string>
     <string name="stop_affirmation">Listening to your body counts. Rest is part of moving.</string>
     <string name="complete_affirmation">Small, steady steps add up. Well done for showing up.</string>
+    <string name="safety_migraine_label">Migraine / Visual</string>
+    <string name="recovery_guard_title">48h Recovery Step-Back</string>
+    <string name="recovery_guard_body">You honored an early stop recently. We softened pacing by 20% with zero streak penalty.</string>
+    <string name="pin_pt_label">Pin PT</string>
+    <string name="somatrix_send_label">Send to (Your) Somatrix</string>
     <string name="nudge_channel_name">Gentle Daily Nudge</string>
     <string name="nudge_channel_desc">Quiet, opt-in daily movement reminder with zero guilt streaks.</string>
-    <string name="nudge_title">Steadi</string>
+    <string name="nudge_title">SteadiPace</string>
     <string name="nudge_body">Ready for two gentle breaths or a small bed stretch today?</string>
 </resources>

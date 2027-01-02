@@ -56,7 +56,7 @@ abstract class FetchPiperModelsTask : DefaultTask() {
           while (true) {
             conn = URI.create(currentUrl).toURL().openConnection() as HttpURLConnection
             conn.instanceFollowRedirects = false
-            conn.setRequestProperty("User-Agent", "Steadi-Android-Build/1.0")
+            conn.setRequestProperty("User-Agent", "SteadiPace-Android-Build/1.0")
             conn.connectTimeout = 30_000
             conn.readTimeout = 180_000
             val code = conn.responseCode
@@ -131,11 +131,11 @@ android {
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.steadi.kxmpzt"
+    applicationId = "app.steadipace.android"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = 2
+    versionName = "1.1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk {
@@ -230,6 +230,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.moshi.kotlin)
+  implementation(libs.zxing.core)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

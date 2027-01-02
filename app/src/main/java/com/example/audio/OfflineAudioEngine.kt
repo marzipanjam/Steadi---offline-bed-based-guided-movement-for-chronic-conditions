@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import com.example.data.BodyZone
+import com.example.data.ExerciseEntity
 import com.example.data.NoiseMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,9 +23,20 @@ import kotlin.random.Random
  * 100% offline audio engine providing:
  * 1. Bundled Piper neural TTS (Alba & Eoin only — zero system TTS or fallback voice banks)
  * 2. Procedurally synthesized warm sine-bell chimes (also played gently if voice synthesis fails)
- * 3. Real-time synthesized Brown / Pink noise bed for sensory grounding
+ * 3. Real-time synthesized Brown / Pink / Green noise bed for sensory grounding
  */
-class OfflineAudioEngine(context: Context) {
+class OfflineAudioEngine(context: Context) : LocalizedCueProvider {
+
+    override val localeTag: String = "en"
+
+    override fun safetyLabel(key: String): String = EnglishCueCatalog.safetyLabel(key)
+
+    override fun zoneLabel(zone: BodyZone): String = zone.label
+
+    override fun startCue(exercise: ExerciseEntity): String = EnglishCueCatalog.startCue(exercise)
+
+    override fun breathCadenceCue(exercise: ExerciseEntity, phase: String): String =
+        EnglishCueCatalog.breathCadenceCue(exercise, phase)
 
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -58,7 +71,7 @@ class OfflineAudioEngine(context: Context) {
         piperEngine.preload(voice)
     }
 
-    fun speak(text: String, flush: Boolean = true, ignoreTtsDisabled: Boolean = false) {
+    override fun speak(text: String, flush: Boolean, ignoreTtsDisabled: Boolean) {
         if ((!ttsEnabled && !ignoreTtsDisabled) || text.isBlank()) return
         piperEngine.speak(
             text = text,

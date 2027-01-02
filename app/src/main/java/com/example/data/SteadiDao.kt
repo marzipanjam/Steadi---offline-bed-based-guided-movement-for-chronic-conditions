@@ -16,6 +16,9 @@ interface ExerciseDao {
     @Query("SELECT * FROM exercises")
     suspend fun getAllOnce(): List<ExerciseEntity>
 
+    @Query("SELECT * FROM exercises WHERE LOWER(title) = LOWER(:title) LIMIT 1")
+    suspend fun findByTitle(title: String): ExerciseEntity?
+
     @Query("SELECT COUNT(*) FROM exercises")
     suspend fun count(): Int
 
@@ -42,6 +45,9 @@ interface RoutineDao {
 
     @Query("SELECT COUNT(*) FROM routines")
     suspend fun count(): Int
+
+    @Query("SELECT * FROM routines WHERE externalImportId = :importId AND externalImportId != '' LIMIT 1")
+    suspend fun findByExternalImportId(importId: String): RoutineEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(items: List<RoutineEntity>)
@@ -85,6 +91,9 @@ interface TagDao {
     @Query("SELECT COUNT(*) FROM custom_tags")
     suspend fun count(): Int
 
+    @Query("SELECT * FROM custom_tags")
+    suspend fun getAllOnce(): List<CustomTagEntity>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(items: List<CustomTagEntity>)
 
@@ -105,6 +114,9 @@ interface TagDao {
 interface PtVisitDao {
     @Query("SELECT * FROM pt_visits ORDER BY timestampMs DESC")
     fun observeAll(): Flow<List<PtVisitEntity>>
+
+    @Query("SELECT * FROM pt_visits ORDER BY timestampMs DESC")
+    suspend fun getAllOnce(): List<PtVisitEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: PtVisitEntity): Long
